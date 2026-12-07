@@ -35,7 +35,7 @@ Without `--release`, it builds in debug mode.
 
 ## Transport Options
 
-mcumgr-client supports three transport methods:
+mcumgr-client supports four transport methods:
 
 ### Serial Transport (default)
 Use `-d` or `--device` to specify a serial port:
@@ -75,6 +75,45 @@ mcumgr-client --ble-name Zephyr <command>
 Use `--ble-timeout` to change the scan/connect timeout (default 10 seconds). The default `--ble-mtu` of 244 bytes requires an ATT MTU of 247. If the device supports only a smaller MTU, reduce it accordingly, for example `--ble-mtu 20` for the BLE default ATT MTU of 23.
 
 BLE is tested on Linux with BlueZ. Windows and macOS are supported by the underlying [btleplug](https://github.com/deviceplug/btleplug) library, but not tested yet.
+
+### CAN ISO-TP Transport
+**Note:** Upstream Zephyr has no MCUmgr SMP transport over ISO-TP. The device side was implemented in https://github.com/inovex/zephyr/tree/v4.5-branch-smp-isotp.
+
+Use `--can` to specify the SocketCAN network interface to use, e.g. `can0` or `vcan0`.
+
+```bash
+mcumgr-client --can can0 <command>
+```
+The interface must already be configured and up, with the same bitrate as the device:
+
+```bash
+sudo ip link set can0 type can bitrate 125000
+sudo ip link set can0 up
+```
+
+`--can-tx-id` and `--can-rx-id` define the transmit and receive IDs for a given node. The IDs must match the configuration in Zephyr. Defaults are `0x180` for TX and `0x80` for RX.
+
+|Option  |Mapping    |Default  |
+|--------|-----------|---------|
+|`--can-tx-id <ID>` | CAN ID for requests (= device RX ID) | 0x180 |
+|`--can-rx-id <ID>` | CAN ID for responses (= device TX ID) | 0x80 |
+
+The option `--can-extended` allows the usage of extended CAN IDs.
+
+CAN ISO-TP is tested on Linux using SocketCAN.
+SocketCAN is not available on Windows and macOS and therefore **not** supported.
+
+CAN-FD is not supported yet.
+
+#### Examples
+```bash
+mcumgr-client --can can0 list
+mcumgr-client --can can0 --can-tx-id 0x182 --can-rx-id 0x82 echo hello
+mcumgr-client --can can0 -m 1024 -u 1000 upload app.signed.bin
+mcumgr-client --can can0 test <hash> && mcumgr-client --can can0 reset
+mcumgr-client --can can0 --can-extended --can-tx-id 0x18DA12F1 --can-rx-id 0x18DAF112 list
+```
+
 
 ## Commands
 
@@ -265,6 +304,10 @@ mcumgr-client --host 192.0.2.1 hcdf-info
 | `--ble-name` | BLE device name to scan for (use instead of serial) | - |
 | `--ble-timeout` | BLE scan/connect timeout in seconds | 10 |
 | `--ble-mtu` | BLE ATT MTU payload size in bytes | 244 |
+| `--can` | CAN ISO-TP interface | - |
+| `--can-tx-id <ID>` | CAN ID for requests (= device RX ID) | 0x180 |
+| `--can-rx-id <ID>` | CAN ID for responses (= device TX ID) | 0x80 |
+| `--can-extended` | allows 29-bit identifiers | false |
 | `-v, --verbose` | Enable debug logging | false |
 | `-s, --silent` | Only print command results, no banner or log messages | false |
 | `-t, --initial_timeout` | Initial timeout in seconds | 60 |
@@ -314,6 +357,15 @@ CONFIG_MCUMGR_TRANSPORT_UDP_IPV4=y   # CONFIG_NET_IPV6 and CONFIG_MCUMGR_TRANSPO
 CONFIG_BT=y
 CONFIG_BT_PERIPHERAL=y
 CONFIG_MCUMGR_TRANSPORT_BT=y
+```
+
+### CAN ISO-TP Transport
+```
+CONFIG_CAN=y
+CONFIG_ISOTP=y
+CONFIG_MCUMGR_TRANSPORT_ISOTP=y
+CONFIG_MCUMGR_TRANSPORT_ISOTP_RX_ID=0x180
+CONFIG_MCUMGR_TRANSPORT_ISOTP_TX_ID=0x80
 ```
 
 ### OS Management Group
