@@ -2,6 +2,8 @@ mod ble;
 mod default;
 mod fs;
 mod image;
+#[cfg(target_os = "linux")]
+mod isotp;
 mod nmp_hdr;
 mod os;
 mod settings;
@@ -26,4 +28,6 @@ pub use crate::settings::{
 pub use crate::shell::shell_exec;
 pub use crate::stat::{stat_list, stat_read};
 pub use crate::ble::{BleSpecs, BleTransport};
+#[cfg(target_os = "linux")]
+pub use crate::isotp::{IsoTpSpecs, IsoTpTransport};
 pub use crate::transfer::{ConnSpec, SerialSpecs, SerialTransport, Transport, UdpSpecs, UdpTransport};

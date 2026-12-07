@@ -17,6 +17,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use crate::ble::{BleSpecs, BleTransport};
+#[cfg(target_os = "linux")]
+use crate::isotp::{IsoTpSpecs, IsoTpTransport};
 use crate::nmp_hdr::*;
 use crate::test_serial_port::TestSerialPort;
 
@@ -49,6 +51,8 @@ pub enum ConnSpec {
     Serial(SerialSpecs),
     Udp(UdpSpecs),
     Ble(BleSpecs),
+    #[cfg(target_os = "linux")]
+    IsoTp(IsoTpSpecs),
 }
 
 impl ConnSpec {
@@ -65,6 +69,11 @@ impl ConnSpec {
             }
             ConnSpec::Ble(specs) => {
                 let transport = BleTransport::new(specs)?;
+                Ok(Box::new(transport))
+            }
+            #[cfg(target_os = "linux")]
+            ConnSpec::IsoTp(specs) => {
+                let transport = IsoTpTransport::new(specs)?;
                 Ok(Box::new(transport))
             }
         }

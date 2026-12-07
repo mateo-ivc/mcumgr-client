@@ -25,6 +25,15 @@ fn format_bytes(size: u32) -> String {
     format!("{size:.1} TB")
 }
 
+/// Parse a CAN ID given as hex ("0x80") or decimal ("128").
+fn parse_can_id(s: &str) -> Result<u32, String> {
+    let parsed = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        Some(hex) => u32::from_str_radix(hex, 16),
+        None => s.parse::<u32>(),
+    };
+    parsed.map_err(|e| format!("invalid CAN ID '{s}': {e}"))
+}
+
 #[derive(Parser)]
 #[command(author, version, about, long_about = None)]
 struct Cli {
@@ -88,6 +97,22 @@ struct Cli {
     #[arg(long, default_value_t = 244)]
     ble_mtu: usize,
 
+    /// CAN interface for ISO-TP transport, e.g. can0 (Linux only)
+    #[arg(long)]
+    can: Option<String>,
+
+    /// CAN ID used to send requests to the device (hex with 0x prefix, or decimal)
+    #[arg(long, default_value = "0x180", value_parser = parse_can_id)]
+    can_tx_id: u32,
+
+    /// CAN ID the device answers on (hex with 0x prefix, or decimal)
+    #[arg(long, default_value = "0x80", value_parser = parse_can_id)]
+    can_rx_id: u32,
+
+    /// use 29-bit extended CAN IDs
+    #[arg(long)]
+    can_extended: bool,
+
     #[command(subcommand)]
     command: Commands,
 }
@@ -118,6 +143,36 @@ impl Cli {
             timeout_s: self.initial_timeout_s,
             mtu: self.ble_mtu,
         }
+    }
+
+    /// ISO-TP connection spec if `--can` was given.
+    #[cfg(target_os = "linux")]
+    fn isotp_conn(&self) -> Result<Option<ConnSpec>> {
+        let Some(interface) = &self.can else {
+            return Ok(None);
+        };
+        info!(
+            "Using ISO-TP transport: {} (tx 0x{:X}, rx 0x{:X})",
+            interface, self.can_tx_id, self.can_rx_id
+        );
+        Ok(Some(ConnSpec::IsoTp(IsoTpSpecs {
+            interface_name: interface.clone(),
+            tx_id: self.can_tx_id,
+            rx_id: self.can_rx_id,
+            extended: self.can_extended,
+            timeout_s: self.initial_timeout_s,
+            mtu: self.mtu,
+            ..Default::default()
+        })))
+    }
+
+    /// ISO-TP needs SocketCAN, which only exists on Linux.
+    #[cfg(not(target_os = "linux"))]
+    fn isotp_conn(&self) -> Result<Option<ConnSpec>> {
+        if self.can.is_some() {
+            anyhow::bail!("ISO-TP/CAN transport is only supported on Linux");
+        }
+        Ok(None)
     }
 
     fn is_udp(&self) -> bool {
@@ -338,7 +393,16 @@ fn main() {
     .unwrap_or_else(|_| SimpleLogger::init(LevelFilter::Info, Default::default()).unwrap());
 
     // Build transport connection
-    let conn = if cli.is_ble() {
+    let isotp = match cli.isotp_conn() {
+        Ok(isotp) => isotp,
+        Err(e) => {
+            error!("{}", e);
+            process::exit(1);
+        }
+    };
+    let conn = if let Some(isotp) = isotp {
+        isotp
+    } else if cli.is_ble() {
         let ble_specs = cli.ble_specs();
         if let Some(ref addr) = ble_specs.address {
             info!("Using BLE transport: address {}", addr);
